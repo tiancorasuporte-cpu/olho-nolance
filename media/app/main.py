@@ -55,7 +55,16 @@ def health():
         "service": "media",
         "clip_encoder": encoder_name(),
         "render_queue": render_queue.pending,
-        "streams": {w.camera_id: {"mode": w.mode, "codec": w.codec} for w in manager.all()},
+        "streams": {
+            w.camera_id: {
+                "mode": w.mode,
+                "codec": w.codec,
+                "alive": w.is_alive(),
+                "healthy": w.is_healthy(),
+                "buffer_age_sec": w._newest_segment_age(),
+            }
+            for w in manager.all()
+        },
     }
 
 
@@ -88,9 +97,13 @@ def stream_status(camera_id: int, _: None = Depends(require_internal)):
     worker = manager.get(camera_id)
     if not worker:
         raise HTTPException(status_code=404, detail="Stream not found")
+    healthy = worker.is_healthy()
     return {
         "camera_id": camera_id,
-        "status": worker.status if worker.is_alive() else "idle",
+        "status": "streaming" if healthy else ("error" if worker.is_alive() else "idle"),
+        "running": worker.is_alive(),
+        "healthy": healthy,
+        "buffer_age_sec": worker._newest_segment_age(),
         "error": worker.error,
         "mode": worker.mode,
         "codec": worker.codec,
@@ -113,12 +126,20 @@ def create_clip(body: ClipIn, _: None = Depends(require_internal)):
 @app.get("/live/{camera_id}/status")
 def live_status(camera_id: int):
     worker = manager.get(camera_id)
-    running = bool(worker and worker.is_alive())
+    healthy = bool(worker and worker.is_healthy())
+    alive = bool(worker and worker.is_alive())
     return {
         "camera_id": camera_id,
-        "running": running,
-        "status": worker.status if worker else "idle",
-        "error": worker.error if worker else None,
+        "running": healthy,
+        "status": ("streaming" if healthy else ("error" if alive else "idle")),
+        "error": (
+            None
+            if healthy
+            else (
+                (worker.error if worker and worker.error else None)
+                or ("Câmera offline — sem sinal / buffer vazio. Clique Start em Câmeras." if worker else None)
+            )
+        ),
     }
 
 
