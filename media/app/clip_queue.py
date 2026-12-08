@@ -38,11 +38,12 @@ WATERMARK_W = 240
 WATERMARK_MARGIN = 24
 WATERMARK_OPACITY = 0.75
 
-# ultrafast + fewer threads: leave CPU for live HEVC→H.264 transcode
+# ultrafast, threads auto: measured 3.5x faster end to end than 2 threads + RGBA
+# compositing (43s → 12s for a 30s lance on the 8-vCPU prod VM, live running).
 CPU_ENCODE = [
     "-c:v", "libx264", "-preset", "ultrafast", "-tune", "fastdecode",
     "-profile:v", "baseline", "-level", "4.1",
-    "-threads", "2",
+    "-threads", "0",
     "-crf", "23", "-maxrate", "4M", "-bufsize", "8M",
 ]
 NVENC_ENCODE = [
@@ -155,8 +156,9 @@ def render_vertical(
     video_h = H - top_h
 
     inputs = ["-ss", f"{skip:.3f}", "-i", str(src)]
-    # One yuv→rgba up front (not per overlay). format=auto on every overlay was
-    # re-converting the full 1080x1920 frame and made CPU renders crawl.
+    # The frame stays in yuv420p: overlay=format=yuv420 blends the RGBA logos straight
+    # into it. Converting the whole 1080x1920 frame to RGBA and back cost ~2/3 of the
+    # render time on CPU.
     base = (
         f"[0:v]fps={OUT_FPS},scale={W}:{video_h}:flags=fast_bilinear:"
         f"force_original_aspect_ratio=increase,"
@@ -165,7 +167,7 @@ def render_vertical(
     )
     if top_h:
         base += f",drawbox=x=0:y={top_h - ACCENT_LINE_H}:w={W}:h={ACCENT_LINE_H}:color={ACCENT_COLOR}:t=fill"
-    base += ",format=rgba[base]"
+    base += ",format=yuv420p[base]"
     chains = [base]
 
     overlays: list[tuple[int, str, str, str]] = []
@@ -210,7 +212,7 @@ def render_vertical(
     for n, (img_idx, x, y, enable) in enumerate(overlays):
         out = f"v{n}"
         chains.append(
-            f"[{last}][img{img_idx}]overlay=x={x}:y={y}:eof_action=repeat{enable}[{out}]"
+            f"[{last}][img{img_idx}]overlay=x={x}:y={y}:eof_action=repeat:format=yuv420{enable}[{out}]"
         )
         last = out
     chains.append(f"[{last}]format=yuv420p[out]")
