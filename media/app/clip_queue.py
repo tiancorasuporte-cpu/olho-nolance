@@ -127,9 +127,16 @@ def render_vertical(
     if not rotate:
         top_list = [top_path] if top_path else []
         bottom_groups = [bottom_paths[:BOTTOM_SLOTS]] if bottom_paths else []
+    elif len(bottom_paths) <= BOTTOM_SLOTS:
+        # Up to 3 fit side by side: all fixed for the whole clip
+        bottom_groups = [bottom_paths] if bottom_paths else []
     else:
+        # More than 3: turns of 3, always filling the 3 slots (wraps around the pool)
+        n = len(bottom_paths)
+        turns = -(-n // BOTTOM_SLOTS)
         bottom_groups = [
-            bottom_paths[i:i + BOTTOM_SLOTS] for i in range(0, len(bottom_paths), BOTTOM_SLOTS)
+            [bottom_paths[(t * BOTTOM_SLOTS + j) % n] for j in range(BOTTOM_SLOTS)]
+            for t in range(turns)
         ]
 
     def window(turn: int, turns: int) -> str:

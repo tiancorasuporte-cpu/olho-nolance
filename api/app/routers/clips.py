@@ -79,8 +79,12 @@ def _ads_for_camera(db: Session, cam: Camera) -> dict[str, Any]:
 
     top = pick("top")[:MAX_ACTIVE_ADS]
     bottom = pick("bottom")[:MAX_ACTIVE_ADS]
-    random.shuffle(top)
-    random.shuffle(bottom)
+    # The bottom strip fits 3 side by side: with 3 or fewer they are all shown, fixed,
+    # in the registered order. Only beyond that the draw/rotation kicks in.
+    if len(top) > 1:
+        random.shuffle(top)
+    if len(bottom) > MAX_BOTTOM_ADS:
+        random.shuffle(bottom)
     rotation = get_ad_rotation(db)
     if rotation.mode == "time":
         return {

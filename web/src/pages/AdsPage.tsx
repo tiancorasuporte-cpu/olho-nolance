@@ -155,19 +155,20 @@ function AdRotationSettings({ canEdit }: { canEdit: boolean }) {
       <div>
         <div style={{ fontWeight: 700, fontSize: 18 }}>Rotação das propagandas</div>
         <div style={{ color: "var(--muted)", fontSize: 13 }}>
-          Cadastre até {current.data?.max_active_ads ?? 9} propagandas ativas por faixa. A ordem é sorteada a cada lance.
+          A faixa de baixo mostra 3 propagandas lado a lado. Com até 3 cadastradas, todas aparecem fixas.
+          Acima de 3 (máximo {current.data?.max_active_ads ?? 9}), entra a rotação escolhida aqui.
         </div>
       </div>
       <div className="m-stack" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
         {option(
           "replay",
           "A cada replay",
-          "Cada lance sorteia 1 propaganda para o topo e 3 para a faixa de baixo.",
+          "Com mais de 3 na faixa de baixo, cada lance sorteia 3 delas (no topo, sorteia 1).",
         )}
         {option(
           "time",
           "Por tempo",
-          "Todas as propagandas se revezam durante o lance, trocando a cada X segundos.",
+          "Com mais de 3 na faixa de baixo, elas se revezam de 3 em 3 durante o lance, trocando a cada X segundos.",
         )}
       </div>
       {mode === "time" && (
@@ -249,8 +250,8 @@ function AdGuide() {
           <b>360 × 360 px</b> cada.
         </div>
         <div>
-          <b>Até 9 propagandas</b> ativas em cada faixa (por câmera, quadra ou geral). Elas entram em
-          ordem aleatória, conforme o modo de rotação escolhido abaixo.
+          <b>Até 9 propagandas</b> ativas em cada faixa (por câmera, quadra ou geral). Até 3 na faixa de
+          baixo ficam fixas; acima disso entram em rotação, sempre preenchendo os 3 espaços.
         </div>
         <div>
           <b>Prioridade</b>: em cada faixa vale a propaganda da <b>câmera</b>; se a câmera não tiver, a da{" "}
