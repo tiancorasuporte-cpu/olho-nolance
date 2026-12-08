@@ -103,6 +103,23 @@ def revoke_device(
     return {"ok": True}
 
 
+@router.post("/{device_id}/rotate", response_model=DeviceOut)
+def rotate_device_token(
+    device_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_roles("admin", "superadmin")),
+):
+    """Issue a new token for an existing button device (shown once)."""
+    device = _managed_device(db, user, device_id)
+    raw_token = secrets.token_urlsafe(32)
+    device.token_hash = hashlib.sha256(raw_token.encode()).hexdigest()
+    device.token_prefix = raw_token[:8]
+    device.active = True
+    db.commit()
+    db.refresh(device)
+    return device_to_out(device, token=raw_token)
+
+
 @router.delete("/{device_id}")
 def delete_device(
     device_id: int,

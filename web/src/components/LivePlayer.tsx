@@ -28,10 +28,13 @@ export function LivePlayer({ src, className }: Props) {
         const statusUrl = src.replace(/\/stream\.ts(?:\?.*)?$/, "/status");
         const probe = await fetch(statusUrl, { cache: "no-store" });
         if (probe.ok) {
-          const body = (await probe.json()) as { running?: boolean };
+          const body = (await probe.json()) as { running?: boolean; error?: string | null };
           if (!body.running) {
             if (!cancelled) {
-              setError("Stream offline. Em Câmeras, clique Start e aguarde alguns segundos.");
+              setError(
+                body.error?.trim() ||
+                  "Câmera offline. Em Câmeras, clique Start e aguarde alguns segundos.",
+              );
             }
             return;
           }

@@ -62,6 +62,8 @@ class Camera(Base):
     status: Mapped[str] = mapped_column(String(32), nullable=False, default="idle")
     buffer_seconds: Mapped[int] = mapped_column(Integer, nullable=False, default=30)
     active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    # Set when the watchdog marks the camera offline; cleared when it streams again
+    offline_since: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     venue = relationship("Venue", back_populates="cameras")

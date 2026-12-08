@@ -27,6 +27,8 @@ OUT_W, OUT_H, OUT_FPS = 1080, 1920, 30
 TOP_BAR_H = 240
 # Bottom sponsors: PNG overlays only (no solid/semi-transparent bar).
 BOTTOM_LOGO_H = 280
+# Bottom sponsors shown at the same time (side by side)
+BOTTOM_SLOTS = 3
 ACCENT_LINE_H = 6
 BAR_PADDING = 16
 BAR_COLOR = "0x0a0a0a"
@@ -106,17 +108,42 @@ def render_vertical(
     bottom_paths: list[Path],
     clip_seconds: int,
     use_nvenc: bool,
+    top_pool: Optional[list[Path]] = None,
+    rotation_seconds: int = 0,
 ) -> subprocess.CompletedProcess:
     """1080x1920: optional top banner + video + floating PNG sponsors + watermark.
 
     Images are single-frame inputs (no -loop) held with eof_action=repeat — looping
     image inputs made ffmpeg hang.
+
+    Rotation ("por tempo"): with rotation_seconds > 0 the top banner cycles through
+    `top_pool` and the bottom sponsors cycle in groups of BOTTOM_SLOTS, each turn
+    lasting rotation_seconds (overlay enable= windows).
     """
+    rotate = rotation_seconds > 0
+    top_list = [p for p in (top_pool or []) if p] if rotate else []
+    if rotate and not top_list and top_path:
+        top_list = [top_path]
+    if not rotate:
+        top_list = [top_path] if top_path else []
+        bottom_groups = [bottom_paths[:BOTTOM_SLOTS]] if bottom_paths else []
+    else:
+        bottom_groups = [
+            bottom_paths[i:i + BOTTOM_SLOTS] for i in range(0, len(bottom_paths), BOTTOM_SLOTS)
+        ]
+
+    def window(turn: int, turns: int) -> str:
+        if not rotate or turns <= 1:
+            return ""
+        period = rotation_seconds * turns
+        start, end = turn * rotation_seconds, (turn + 1) * rotation_seconds
+        return f":enable='gte(mod(t,{period}),{start})*lt(mod(t,{period}),{end})'"
+
     available = probe_duration(src) or float(clip_seconds)
     duration = min(available, float(clip_seconds))
     skip = max(available - duration, 0.0)
     W, H = OUT_W, OUT_H
-    top_h = TOP_BAR_H if top_path else 0
+    top_h = TOP_BAR_H if top_list else 0
     # Video fills everything below the top banner; bottom logos float on the play.
     video_h = H - top_h
 
@@ -134,30 +161,33 @@ def render_vertical(
     base += ",format=rgba[base]"
     chains = [base]
 
-    overlays: list[tuple[int, str, str]] = []
+    overlays: list[tuple[int, str, str, str]] = []
     idx = 1
-    if top_path:
-        inputs += ["-i", str(top_path)]
+    for turn, path in enumerate(top_list):
+        inputs += ["-i", str(path)]
         box_h = top_h - ACCENT_LINE_H - 2 * BAR_PADDING
         chains.append(
             f"[{idx}:v]scale={W - 2 * BAR_PADDING}:{box_h}:flags=fast_bilinear:"
             f"force_original_aspect_ratio=decrease,format=rgba[img{idx}]"
         )
-        overlays.append((idx, "(W-w)/2", f"({top_h - ACCENT_LINE_H}-h)/2"))
+        overlays.append(
+            (idx, "(W-w)/2", f"({top_h - ACCENT_LINE_H}-h)/2", window(turn, len(top_list)))
+        )
         idx += 1
-    if bottom_paths:
-        n_logos = len(bottom_paths)
+    for turn, group in enumerate(bottom_groups):
+        n_logos = len(group)
         slot_w = W // n_logos
         box_h = BOTTOM_LOGO_H
         logo_y = H - BAR_PADDING - box_h
-        for i, path in enumerate(bottom_paths):
+        enable = window(turn, len(bottom_groups))
+        for i, path in enumerate(group):
             inputs += ["-i", str(path)]
             chains.append(
                 f"[{idx}:v]scale={slot_w - 2 * BAR_PADDING}:{box_h}:flags=fast_bilinear:"
                 f"force_original_aspect_ratio=decrease,format=rgba[img{idx}]"
             )
             overlays.append(
-                (idx, f"{i * slot_w}+({slot_w}-w)/2", f"{logo_y}+({box_h}-h)/2")
+                (idx, f"{i * slot_w}+({slot_w}-w)/2", f"{logo_y}+({box_h}-h)/2", enable)
             )
             idx += 1
     if WATERMARK_PATH.is_file():
@@ -166,14 +196,14 @@ def render_vertical(
             f"[{idx}:v]scale={WATERMARK_W}:-1:flags=fast_bilinear,format=rgba,"
             f"colorchannelmixer=aa={WATERMARK_OPACITY}[img{idx}]"
         )
-        overlays.append((idx, str(WATERMARK_MARGIN), str(top_h + WATERMARK_MARGIN)))
+        overlays.append((idx, str(WATERMARK_MARGIN), str(top_h + WATERMARK_MARGIN), ""))
         idx += 1
 
     last = "base"
-    for n, (img_idx, x, y) in enumerate(overlays):
+    for n, (img_idx, x, y, enable) in enumerate(overlays):
         out = f"v{n}"
         chains.append(
-            f"[{last}][img{img_idx}]overlay=x={x}:y={y}:eof_action=repeat[{out}]"
+            f"[{last}][img{img_idx}]overlay=x={x}:y={y}:eof_action=repeat{enable}[{out}]"
         )
         last = out
     chains.append(f"[{last}]format=yuv420p[out]")
@@ -247,11 +277,20 @@ class RenderQueue:
             else:
                 top = _ad_file(job.get("top_image"))
                 bottom = [p for p in (_ad_file(n) for n in job.get("bottom_images") or []) if p]
+                top_pool = [p for p in (_ad_file(n) for n in job.get("top_images") or []) if p]
+                rotation = int(job.get("rotation_seconds") or 0)
                 use_nvenc = nvenc_available()
-                result = render_vertical(raw_path, out_path, top, bottom, job["duration_sec"], use_nvenc)
+
+                def render(nvenc: bool) -> subprocess.CompletedProcess:
+                    return render_vertical(
+                        raw_path, out_path, top, bottom, job["duration_sec"], nvenc,
+                        top_pool=top_pool, rotation_seconds=rotation,
+                    )
+
+                result = render(use_nvenc)
                 if use_nvenc and result.returncode != 0:
                     logger.warning("NVENC render failed clip=%s, retrying on CPU", clip_id)
-                    result = render_vertical(raw_path, out_path, top, bottom, job["duration_sec"], False)
+                    result = render(False)
                 if result.returncode != 0 or not out_path.is_file():
                     status, error = "failed", (result.stderr or "ffmpeg render failed")[-500:]
         except Exception as exc:

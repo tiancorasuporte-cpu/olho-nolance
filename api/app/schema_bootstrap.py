@@ -20,6 +20,8 @@ def ensure_schema() -> None:
         if not column_exists(conn, "ads", "camera_id"):
             conn.exec_driver_sql("alter table ads add column camera_id integer references cameras(id)")
             conn.exec_driver_sql("create index if not exists ix_ads_camera_id on ads (camera_id)")
+        if not column_exists(conn, "cameras", "offline_since"):
+            conn.exec_driver_sql("alter table cameras add column offline_since timestamptz")
         if not column_exists(conn, "clips", "error_message"):
             conn.exec_driver_sql("alter table clips add column error_message text")
         if not index_exists(conn, "ix_clips_created_at"):

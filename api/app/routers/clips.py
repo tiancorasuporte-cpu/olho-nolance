@@ -1,3 +1,4 @@
+import random
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Optional
@@ -8,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.auth import (
     get_current_user,
-    get_device_by_token,
+    require_device_token,
     get_user_from_bearer_or_query,
     is_global_admin,
     parse_venue_ids,
@@ -16,11 +17,12 @@ from app.auth import (
     user_can_access_venue,
     user_can_view_venue,
 )
+from app.ad_settings import MAX_ACTIVE_ADS, get_ad_rotation
 from app.config import get_settings
 from app.db import get_db
 from app.media_client import media_client
 from app.models import Ad, Camera, Clip, Device, User
-from app.schemas import ClipCreate, ClipOut, ClipStatusUpdate
+from app.schemas import ButtonClipCreate, ClipCreate, ClipOut, ClipStatusUpdate
 
 router = APIRouter(prefix="/clips", tags=["clips"])
 settings = get_settings()
@@ -40,8 +42,13 @@ MAX_BOTTOM_ADS = 3
 
 
 def _ads_for_camera(db: Session, cam: Camera) -> dict[str, Any]:
-    """One top banner + up to 3 bottom sponsors. Each strip uses the most specific
-    level that has active ads: camera, then venue (all cameras), then global."""
+    """Top banner + bottom sponsors (3 side by side). Each strip uses the most specific
+    level that has active ads: camera, then venue (all cameras), then global.
+
+    Up to 9 ads per strip, rotated at random:
+    - "replay": each lance draws 1 top banner and 3 bottom sponsors from the pool;
+    - "time": the whole pool takes turns during the lance, in a random order.
+    """
     ads = (
         db.query(Ad)
         .filter(Ad.active.is_(True))
@@ -70,8 +77,19 @@ def _ads_for_camera(db: Session, cam: Camera) -> dict[str, Any]:
                 return levels[level][placement]
         return []
 
-    top = pick("top")
-    return {"top_image": top[0] if top else None, "bottom_images": pick("bottom")[:MAX_BOTTOM_ADS]}
+    top = pick("top")[:MAX_ACTIVE_ADS]
+    bottom = pick("bottom")[:MAX_ACTIVE_ADS]
+    random.shuffle(top)
+    random.shuffle(bottom)
+    rotation = get_ad_rotation(db)
+    if rotation.mode == "time":
+        return {
+            "top_image": top[0] if top else None,
+            "bottom_images": bottom,
+            "top_images": top,
+            "rotation_seconds": rotation.seconds,
+        }
+    return {"top_image": top[0] if top else None, "bottom_images": bottom[:MAX_BOTTOM_ADS]}
 
 
 def clip_to_out(clip: Clip) -> ClipOut:
@@ -137,6 +155,17 @@ def list_clips(
     return [clip_to_out(c) for c in clips if user_can_view_venue(user, c.venue_id)]
 
 
+def _require_camera_ready(cam: Camera) -> None:
+    """Block lance creation on offline / disabled cameras (no failed clip row)."""
+    if not cam.active:
+        raise HTTPException(status_code=409, detail="Câmera desativada")
+    if cam.status != "streaming":
+        raise HTTPException(
+            status_code=409,
+            detail="Câmera offline — o sistema tenta reconectar sozinho; tente de novo em instantes",
+        )
+
+
 @router.post("", response_model=ClipOut)
 async def create_clip(
     body: ClipCreate,
@@ -148,6 +177,7 @@ async def create_clip(
         raise HTTPException(status_code=404, detail="Camera not found")
     if not user_can_access_venue(user, cam.venue_id):
         raise HTTPException(status_code=403, detail="Forbidden")
+    _require_camera_ready(cam)
 
     clip = Clip(
         camera_id=cam.id,
@@ -197,14 +227,11 @@ async def _dispatch_clip(db: Session, clip: Clip, cam: Camera) -> None:
 
 @router.post("/button", response_model=ClipOut)
 async def create_clip_from_button(
-    body: ClipCreate | None = None,
+    body: ButtonClipCreate | None = None,
     camera_id: Optional[int] = None,
     db: Session = Depends(get_db),
-    device: Optional[Device] = Depends(get_device_by_token),
+    device: Device = Depends(require_device_token),
 ):
-    if not device:
-        raise HTTPException(status_code=401, detail="X-Device-Token required")
-
     target_camera_id = (body.camera_id if body else None) or camera_id or device.camera_id
     if not target_camera_id:
         raise HTTPException(status_code=400, detail="camera_id required")
@@ -216,6 +243,7 @@ async def create_clip_from_button(
         raise HTTPException(status_code=403, detail="Device not allowed for this venue")
     if device.camera_id and device.camera_id != cam.id:
         raise HTTPException(status_code=403, detail="Device not allowed for this camera")
+    _require_camera_ready(cam)
 
     clip = Clip(
         camera_id=cam.id,

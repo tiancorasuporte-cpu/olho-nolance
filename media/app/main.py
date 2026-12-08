@@ -9,7 +9,7 @@ from pydantic import BaseModel
 
 from app.clip_queue import encoder_name, render_queue
 from app.config import get_settings
-from app.stream_manager import manager
+from app.stream_manager import manager, probe_rtsp
 
 settings = get_settings()
 app = FastAPI(title="Olho no Lance Media", version="1.0.0")
@@ -46,6 +46,13 @@ class ClipIn(BaseModel):
     # Relative filenames under ADS_PATH (e.g. "abc123.png")
     top_image: Optional[str] = None
     bottom_images: list[str] = []
+    # "Por tempo": every image of the pool takes turns during the clip.
+    top_images: list[str] = []
+    rotation_seconds: int = 0
+
+
+class ProbeIn(BaseModel):
+    rtsp_url: str
 
 
 @app.get("/health")
@@ -92,6 +99,12 @@ def stop_stream(body: StopStreamIn, _: None = Depends(require_internal)):
     return {"camera_id": body.camera_id, "status": "idle"}
 
 
+@app.post("/internal/streams/probe")
+def probe_stream(body: ProbeIn, _: None = Depends(require_internal)):
+    """Cheap reachability test used before restarting an offline camera."""
+    return probe_rtsp(body.rtsp_url)
+
+
 @app.get("/internal/streams/{camera_id}")
 def stream_status(camera_id: int, _: None = Depends(require_internal)):
     worker = manager.get(camera_id)
@@ -120,6 +133,8 @@ def create_clip(body: ClipIn, _: None = Depends(require_internal)):
         body.duration_sec,
         top_image=body.top_image,
         bottom_images=body.bottom_images,
+        top_images=body.top_images,
+        rotation_seconds=body.rotation_seconds,
     )
 
 

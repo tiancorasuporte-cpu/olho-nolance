@@ -10,12 +10,16 @@ import {
   saveCameraHotkeys,
   type CameraHotkeys,
 } from "../lib/cameraHotkeys";
-import { api, clipStatusMessage, type Venue } from "../lib/api";
+import { api, cameraIsOnline, cameraStatusText, clipStatusMessage, type Venue } from "../lib/api";
 
 export function PcButtonPage() {
   const qc = useQueryClient();
   const venues = useQuery({ queryKey: ["venues"], queryFn: api.venues.list });
-  const cameras = useQuery({ queryKey: ["cameras"], queryFn: () => api.cameras.list() });
+  const cameras = useQuery({
+    queryKey: ["cameras"],
+    queryFn: () => api.cameras.list(),
+    refetchInterval: 15_000,
+  });
   const [venueId, setVenueId] = useState<number | "all">("all");
   const [message, setMessage] = useState<string | null>(null);
   const [hotkeys, setHotkeys] = useState<CameraHotkeys>(loadCameraHotkeys);
@@ -66,6 +70,11 @@ export function PcButtonPage() {
 
   function fire(cameraId: number) {
     if (pendingRef.current.has(cameraId)) return;
+    const cam = (cameras.data || []).find((c) => c.id === cameraId);
+    if (cam && !cameraIsOnline(cam)) {
+      setMessage(`${cam.name} está offline — reconexão automática em andamento`);
+      return;
+    }
     trigger.mutate(cameraId);
   }
 
@@ -200,6 +209,7 @@ export function PcButtonPage() {
         <div style={{ display: "grid", gridTemplateColumns: cols, gap: 16 }}>
           {filtered.map((cam) => {
             const busy = pendingIds.has(cam.id);
+            const online = cameraIsOnline(cam);
             const key = hotkeys[String(cam.id)];
             const listening = listeningId === cam.id;
             return (
@@ -211,6 +221,7 @@ export function PcButtonPage() {
                   background: "rgba(0,0,0,0.35)",
                   overflow: "hidden",
                   minHeight: 280,
+                  opacity: online ? 1 : 0.72,
                   boxShadow: listening ? "0 0 0 4px rgba(255,107,0,0.25)" : undefined,
                 }}
               >
@@ -222,8 +233,14 @@ export function PcButtonPage() {
                 >
                   <CameraPreview
                     camera={cam}
-                    live={liveId === cam.id}
-                    onToggleLive={() => setLiveId((cur) => (cur === cam.id ? null : cam.id))}
+                    live={liveId === cam.id && online}
+                    onToggleLive={() => {
+                      if (!online) {
+                        setMessage(`${cam.name} está offline`);
+                        return;
+                      }
+                      setLiveId((cur) => (cur === cam.id ? null : cam.id));
+                    }}
                   />
                   <div
                     role="button"
@@ -236,7 +253,7 @@ export function PcButtonPage() {
                       }
                     }}
                     style={{
-                      cursor: busy ? "wait" : "pointer",
+                      cursor: busy ? "wait" : online ? "pointer" : "not-allowed",
                       outline: "none",
                       display: "flex",
                       justifyContent: "space-between",
@@ -249,14 +266,20 @@ export function PcButtonPage() {
                   >
                     <div>
                       <div className="brand" style={{ fontSize: 28, letterSpacing: "0.04em", lineHeight: 1 }}>
-                        {busy ? "SALVANDO…" : "OLHO NO LANCE"}
+                        {busy ? "SALVANDO…" : online ? "OLHO NO LANCE" : "OFFLINE"}
                       </div>
                       <div style={{ fontSize: 13, opacity: 0.85, marginTop: 6 }}>
-                        {venueName(cam.venue_id)} · {cam.name}
+                        {venueName(cam.venue_id)} · {cam.name} ·{" "}
+                        <span style={{ color: online ? "var(--accent-2)" : "var(--warn)" }}>
+                          {cameraStatusText(cam)}
+                        </span>
                       </div>
                     </div>
-                    <div className="brand" style={{ fontSize: 26, color: busy ? "var(--bg)" : "var(--accent)" }}>
-                      ▶
+                    <div
+                      className="brand"
+                      style={{ fontSize: 26, color: busy ? "var(--bg)" : online ? "var(--accent)" : "var(--muted)" }}
+                    >
+                      {online ? "▶" : "✕"}
                     </div>
                   </div>
                 </div>

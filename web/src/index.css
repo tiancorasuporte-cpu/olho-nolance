@@ -272,6 +272,12 @@ select option {
 
 /* ---------- Layout ---------- */
 
+.app-shell {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
 .app-header {
   display: flex;
   align-items: center;
@@ -283,6 +289,115 @@ select option {
   position: sticky;
   top: 0;
   z-index: 30;
+}
+
+/* Floating mobile tab bar — desktop hidden */
+.mobile-tabbar,
+.mobile-sheet,
+.mobile-sheet-backdrop {
+  display: none;
+}
+
+/* PWA install banner */
+.install-prompt {
+  position: fixed;
+  left: 14px;
+  right: 14px;
+  bottom: 18px;
+  z-index: 55;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 12px 12px 14px;
+  border-radius: 18px;
+  background: rgba(24, 24, 24, 0.96);
+  border: 1px solid rgba(255, 107, 0, 0.35);
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  animation: sheet-up 0.25s ease;
+}
+
+.install-prompt-icon img {
+  display: block;
+  width: 48px;
+  height: 48px;
+  border-radius: 12px;
+}
+
+.install-prompt-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.install-prompt-body strong {
+  display: block;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.install-prompt-body p {
+  margin: 4px 0 0;
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--muted);
+}
+
+.install-prompt-body b {
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.install-prompt-actions {
+  display: grid;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.install-prompt-yes,
+.install-prompt-no {
+  border: 0;
+  border-radius: 999px;
+  padding: 8px 14px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.install-prompt-yes {
+  background: var(--accent);
+  color: #111;
+}
+
+.install-prompt-yes:disabled {
+  opacity: 0.7;
+  cursor: wait;
+}
+
+.install-prompt-no {
+  background: transparent;
+  color: var(--muted);
+  border: 1px solid var(--line);
+}
+
+@media (max-width: 720px) {
+  .install-prompt {
+    bottom: calc(78px + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+@keyframes sheet-up {
+  from {
+    transform: translateY(24px);
+    opacity: 0.6;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
 }
 
 .app-nav-wrap {
@@ -365,49 +480,176 @@ select option {
 @media (max-width: 720px) {
   .app-header {
     padding: 10px 14px;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
   }
 
-  .menu-toggle {
-    display: block;
-  }
-
+  /* Desktop hamburger/drawer unused — bottom tab bar replaces it */
+  .menu-toggle,
   .app-nav-wrap {
-    display: none;
-    flex-basis: 100%;
-    flex-direction: column;
-    align-items: stretch;
-    gap: 12px;
-    padding: 8px 0 4px;
-  }
-
-  .app-nav-wrap.open {
-    display: flex;
-  }
-
-  .app-nav {
-    flex-direction: column;
-    gap: 4px;
-  }
-
-  .app-nav-link {
-    padding: 12px 14px;
-    font-size: 16px;
-    background: var(--card);
+    display: none !important;
   }
 
   .page-title {
     font-size: 22px;
   }
 
-  .app-user {
-    justify-content: space-between;
-    border-top: 1px solid var(--line);
-    padding-top: 12px;
-  }
-
   .app-main {
     padding: 14px;
+    padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .mobile-tabbar {
+    display: block;
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 40;
+    padding: 0 14px calc(10px + env(safe-area-inset-bottom, 0px));
+    pointer-events: none;
+  }
+
+  .mobile-tabbar-inner {
+    pointer-events: auto;
+    display: flex;
+    align-items: stretch;
+    justify-content: space-between;
+    gap: 2px;
+    max-width: 480px;
+    margin: 0 auto;
+    padding: 8px 6px;
+    border-radius: 999px;
+    background: rgba(22, 22, 22, 0.88);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
+    box-shadow: 0 10px 40px rgba(0, 0, 0, 0.45);
+  }
+
+  .mobile-tab {
+    flex: 1 1 0;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    padding: 8px 4px;
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+    text-decoration: none;
+    cursor: pointer;
+    border-radius: 999px;
+    font: inherit;
+    -webkit-tap-highlight-color: transparent;
+    transition:
+      color 0.15s ease,
+      background-color 0.15s ease;
+  }
+
+  .mobile-tab-icon {
+    display: grid;
+    place-items: center;
+    width: 36px;
+    height: 28px;
+    border-radius: 999px;
+  }
+
+  .mobile-tab-label {
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.01em;
+    line-height: 1;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 100%;
+  }
+
+  .mobile-tab.active {
+    color: var(--text);
+  }
+
+  .mobile-tab.active .mobile-tab-icon {
+    background: var(--accent-soft);
+  }
+
+  .mobile-sheet-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 45;
+    border: 0;
+    background: rgba(0, 0, 0, 0.55);
+    cursor: pointer;
+  }
+
+  .mobile-sheet {
+    display: block;
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 50;
+    padding: 10px 16px calc(18px + env(safe-area-inset-bottom, 0px));
+    border-radius: 22px 22px 0 0;
+    background: #1a1a1a;
+    border-top: 1px solid var(--line);
+    box-shadow: 0 -12px 40px rgba(0, 0, 0, 0.5);
+    animation: sheet-up 0.22s ease;
+  }
+
+  .mobile-sheet-handle {
+    width: 42px;
+    height: 4px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.18);
+    margin: 2px auto 14px;
+  }
+
+  .mobile-sheet-user {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 4px 4px 14px;
+    border-bottom: 1px solid var(--line);
+    margin-bottom: 8px;
+  }
+
+  .mobile-sheet-links {
+    display: grid;
+    gap: 4px;
+  }
+
+  .mobile-sheet-link {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 14px 12px;
+    border-radius: var(--radius-sm);
+    color: var(--text);
+    text-decoration: none;
+    font-weight: 500;
+    font-size: 15px;
+  }
+
+  .mobile-sheet-link.active {
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+
+  .mobile-sheet-logout {
+    width: 100%;
+    margin-top: 10px;
+    padding: 14px;
+    border-radius: var(--radius-sm);
+    border: 1px solid rgba(255, 92, 92, 0.35);
+    background: rgba(255, 92, 92, 0.08);
+    color: var(--danger);
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
   }
 
   /* iOS zooms into inputs with font-size < 16px */

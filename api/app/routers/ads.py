@@ -13,6 +13,7 @@ from app.auth import (
     user_can_manage_venue,
     user_can_view_venue,
 )
+from app.ad_settings import MAX_ACTIVE_ADS
 from app.config import get_settings
 from app.db import get_db
 from app.models import Ad, Camera, User, Venue
@@ -38,6 +39,34 @@ def ad_to_out(ad: Ad) -> AdOut:
         created_at=ad.created_at,
         image_url=f"/ads/{ad.id}/image",
     )
+
+
+def _check_active_limit(
+    db: Session,
+    placement: str,
+    venue_id: int | None,
+    camera_id: int | None,
+    exclude_id: int | None = None,
+) -> None:
+    """At most MAX_ACTIVE_ADS active ads per strip in the same scope."""
+    q = db.query(Ad).filter(Ad.active.is_(True), Ad.placement == placement)
+    if camera_id is not None:
+        q = q.filter(Ad.camera_id == camera_id)
+    elif venue_id is not None:
+        q = q.filter(Ad.camera_id.is_(None), Ad.venue_id == venue_id)
+    else:
+        q = q.filter(Ad.camera_id.is_(None), Ad.venue_id.is_(None))
+    if exclude_id is not None:
+        q = q.filter(Ad.id != exclude_id)
+    if q.count() >= MAX_ACTIVE_ADS:
+        strip = "do topo" if placement == "top" else "de baixo"
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                f"Limite de {MAX_ACTIVE_ADS} propagandas ativas na faixa {strip} "
+                "para este local. Desative ou exclua uma antes."
+            ),
+        )
 
 
 def _managed_ad(db: Session, user: User, ad_id: int) -> Ad:
@@ -92,6 +121,8 @@ async def create_ad(
 
     if placement not in ("top", "bottom"):
         raise HTTPException(status_code=400, detail="placement deve ser top ou bottom")
+    if active:
+        _check_active_limit(db, placement, venue_id, camera_id)
 
     suffix = Path(file.filename or "ad.jpg").suffix.lower()
     if suffix not in ALLOWED_EXT:
@@ -148,8 +179,11 @@ def update_ad(
         ad.placement = body.placement
     if body.sort_order is not None:
         ad.sort_order = body.sort_order
+    changes_scope = body.active is True or body.placement is not None or body.venue_id is not None
     if body.active is not None:
         ad.active = body.active
+    if ad.active and changes_scope:
+        _check_active_limit(db, ad.placement or "bottom", ad.venue_id, ad.camera_id, exclude_id=ad.id)
     db.commit()
     db.refresh(ad)
     return ad_to_out(ad)

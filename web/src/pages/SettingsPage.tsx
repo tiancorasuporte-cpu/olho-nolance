@@ -351,12 +351,80 @@ export function SettingsPage() {
         {emailErr && <div style={{ color: "var(--danger)" }}>{emailErr}</div>}
       </form>
 
+      {isGlobalAdmin(user) && <CameraAlertSettings emailReady={!!emailReady} />}
+
       <style>{`
         @media (max-width: 800px) {
           .email-form { grid-template-columns: 1fr !important; }
         }
       `}</style>
     </div>
+  );
+}
+
+function CameraAlertSettings({ emailReady }: { emailReady: boolean }) {
+  const qc = useQueryClient();
+  const alerts = useQuery({ queryKey: ["settings", "alerts"], queryFn: api.settings.getAlerts });
+  const [text, setText] = useState("");
+  const [msg, setMsg] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (alerts.data) setText(alerts.data.emails.join(", "));
+  }, [alerts.data]);
+
+  const save = useMutation({
+    mutationFn: () =>
+      api.settings.updateAlerts(
+        text
+          .split(/[,;\s]+/)
+          .map((e) => e.trim())
+          .filter(Boolean),
+      ),
+    onSuccess: (res) => {
+      setErr(null);
+      setMsg(res.emails.length ? `Salvo: ${res.emails.length} e-mail(s).` : "Salvo. Nenhum e-mail extra.");
+      void qc.invalidateQueries({ queryKey: ["settings", "alerts"] });
+    },
+    onError: (e: Error) => {
+      setMsg(null);
+      setErr(e.message);
+    },
+  });
+
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        save.mutate();
+      }}
+      style={cardStyle}
+    >
+      <div>
+        <strong style={{ fontSize: 18 }}>Alerta de câmera offline</strong>
+        <div style={{ color: "var(--muted)", fontSize: 14, marginTop: 4 }}>
+          Quando uma câmera cair (cerca de 40s sem imagem) e quando ela voltar, o sistema manda um e-mail
+          para os endereços abaixo e para os admins que têm e-mail cadastrado.
+          {!emailReady && (
+            <span style={{ color: "var(--danger)" }}> Configure o e-mail (SMTP) acima para os alertas saírem.</span>
+          )}
+        </div>
+      </div>
+      <label style={labelStyle}>
+        E-mails para alerta (separe por vírgula)
+        <input
+          placeholder="ti@empresa.com.br, gerente@empresa.com.br"
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          style={inputStyle}
+        />
+      </label>
+      <button type="submit" style={btnStyle} disabled={save.isPending || alerts.isLoading}>
+        {save.isPending ? "Salvando…" : "Salvar alertas"}
+      </button>
+      {msg && <div style={{ color: "var(--accent-2)" }}>{msg}</div>}
+      {err && <div style={{ color: "var(--danger)" }}>{err}</div>}
+    </form>
   );
 }
 

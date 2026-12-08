@@ -1,9 +1,9 @@
 import { Link } from "@tanstack/react-router";
-import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
 import { AdList, AdUploadForm, adSectionBox } from "../components/AdManager";
 import { SearchInput, matchesSearch } from "../components/SearchInput";
-import { api } from "../lib/api";
+import { api, type AdRotationMode } from "../lib/api";
 import { isAdmin, isGlobalAdmin, useAuth } from "../lib/auth";
 
 export function AdsPage() {
@@ -35,6 +35,8 @@ export function AdsPage() {
       </div>
 
       <AdGuide />
+
+      <AdRotationSettings canEdit={isGlobalAdmin(user)} />
 
       {isGlobalAdmin(user) && (
         <section style={adSectionBox}>
@@ -97,6 +99,125 @@ export function AdsPage() {
   );
 }
 
+function AdRotationSettings({ canEdit }: { canEdit: boolean }) {
+  const qc = useQueryClient();
+  const current = useQuery({ queryKey: ["ad-rotation"], queryFn: api.settings.getAdRotation });
+  const [mode, setMode] = useState<AdRotationMode>("replay");
+  const [seconds, setSeconds] = useState(5);
+  const [msg, setMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (current.data) {
+      setMode(current.data.mode);
+      setSeconds(current.data.seconds);
+    }
+  }, [current.data]);
+
+  const save = useMutation({
+    mutationFn: () => api.settings.updateAdRotation({ mode, seconds }),
+    onSuccess: () => {
+      setMsg("Salvo. Vale para os próximos lances.");
+      void qc.invalidateQueries({ queryKey: ["ad-rotation"] });
+    },
+    onError: (e: Error) => setMsg(e.message),
+  });
+
+  const option = (value: AdRotationMode, title: string, text: string) => (
+    <label
+      style={{
+        display: "flex",
+        gap: 10,
+        alignItems: "flex-start",
+        padding: 12,
+        border: `1px solid ${mode === value ? "var(--accent)" : "var(--line)"}`,
+        borderRadius: "var(--radius-sm)",
+        cursor: canEdit ? "pointer" : "default",
+      }}
+    >
+      <input
+        type="radio"
+        name="ad-rotation"
+        checked={mode === value}
+        disabled={!canEdit}
+        onChange={() => setMode(value)}
+        style={{ marginTop: 3 }}
+      />
+      <span>
+        <b>{title}</b>
+        <br />
+        <span style={{ color: "var(--muted)", fontSize: 13 }}>{text}</span>
+      </span>
+    </label>
+  );
+
+  return (
+    <section style={adSectionBox}>
+      <div>
+        <div style={{ fontWeight: 700, fontSize: 18 }}>Rotação das propagandas</div>
+        <div style={{ color: "var(--muted)", fontSize: 13 }}>
+          Cadastre até {current.data?.max_active_ads ?? 9} propagandas ativas por faixa. A ordem é sorteada a cada lance.
+        </div>
+      </div>
+      <div className="m-stack" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+        {option(
+          "replay",
+          "A cada replay",
+          "Cada lance sorteia 1 propaganda para o topo e 3 para a faixa de baixo.",
+        )}
+        {option(
+          "time",
+          "Por tempo",
+          "Todas as propagandas se revezam durante o lance, trocando a cada X segundos.",
+        )}
+      </div>
+      {mode === "time" && (
+        <label style={{ display: "flex", gap: 10, alignItems: "center", fontSize: 14 }}>
+          Trocar a cada
+          <input
+            type="number"
+            min={2}
+            max={30}
+            value={seconds}
+            disabled={!canEdit}
+            onChange={(e) => setSeconds(Math.max(2, Math.min(30, Number(e.target.value) || 5)))}
+            style={{
+              width: 80,
+              background: "var(--field)",
+              border: "1px solid var(--line)",
+              color: "var(--text)",
+              padding: "8px 10px",
+              borderRadius: "var(--radius-sm)",
+            }}
+          />
+          segundos
+        </label>
+      )}
+      {canEdit ? (
+        <div style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
+          <button
+            type="button"
+            onClick={() => save.mutate()}
+            disabled={save.isPending || current.isLoading}
+            style={{
+              background: "var(--accent)",
+              color: "var(--bg)",
+              border: "none",
+              padding: "10px 16px",
+              fontWeight: 700,
+              cursor: "pointer",
+            }}
+          >
+            {save.isPending ? "Salvando…" : "Salvar rotação"}
+          </button>
+          {msg && <span style={{ color: "var(--muted)", fontSize: 13 }}>{msg}</span>}
+        </div>
+      ) : (
+        <div style={{ color: "var(--muted)", fontSize: 13 }}>Só o admin geral altera a rotação.</div>
+      )}
+    </section>
+  );
+}
+
 function AdGuide() {
   return (
     <div style={layoutBox} className="ads-layout">
@@ -123,9 +244,13 @@ function AdGuide() {
           <b>Faixa superior</b>: 1 imagem de <b>1080 × 240 px</b> (logo da arena / patrocinador master).
         </div>
         <div>
-          <b>Faixa inferior</b>: até 3 patrocinadores lado a lado, pela ordem de cadastro.
+          <b>Faixa inferior</b>: 3 patrocinadores lado a lado por vez.
           <br />1 imagem: <b>1080 × 360 px</b> · 2 imagens: <b>540 × 360 px</b> cada · 3 imagens:{" "}
           <b>360 × 360 px</b> cada.
+        </div>
+        <div>
+          <b>Até 9 propagandas</b> ativas em cada faixa (por câmera, quadra ou geral). Elas entram em
+          ordem aleatória, conforme o modo de rotação escolhido abaixo.
         </div>
         <div>
           <b>Prioridade</b>: em cada faixa vale a propaganda da <b>câmera</b>; se a câmera não tiver, a da{" "}

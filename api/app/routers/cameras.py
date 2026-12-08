@@ -5,7 +5,7 @@ from app.auth import get_current_user, user_can_access_venue, user_can_manage_ve
 from app.config import get_settings
 from app.db import get_db
 from app.media_client import media_client
-from app.models import Ad, Camera, User, Venue
+from app.models import Ad, Camera, Clip, Device, User, Venue
 from app.schemas import CameraCreate, CameraOut, CameraUpdate
 
 router = APIRouter(prefix="/cameras", tags=["cameras"])
@@ -26,6 +26,7 @@ def camera_to_out(cam: Camera) -> CameraOut:
         active=cam.active,
         created_at=cam.created_at,
         live_url=live,
+        offline_since=cam.offline_since if cam.status == "offline" else None,
     )
 
 
@@ -182,6 +183,7 @@ async def stop_camera(
     except Exception:
         pass
     cam.status = "idle"
+    cam.offline_since = None
     db.commit()
     db.refresh(cam)
     return camera_to_out(cam)
@@ -198,9 +200,17 @@ async def delete_camera(
         await media_client.stop_stream(cam.id)
     except Exception:
         pass
+
+    # Detach / remove dependents so FK constraints don't block the delete
     db.query(Ad).filter(Ad.camera_id == cam.id).update(
         {Ad.camera_id: None, Ad.active: False}, synchronize_session=False
     )
+    db.query(Device).filter(Device.camera_id == cam.id).update(
+        {Device.camera_id: None, Device.active: False}, synchronize_session=False
+    )
+    # clips.camera_id is NOT NULL — remove lances of this camera
+    db.query(Clip).filter(Clip.camera_id == cam.id).delete(synchronize_session=False)
+
     db.delete(cam)
     db.commit()
     return {"ok": True}

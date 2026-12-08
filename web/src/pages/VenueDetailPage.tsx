@@ -2,7 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { CameraPreview } from "../components/CameraPreview";
-import { api, type Camera, type Device } from "../lib/api";
+import { api, cameraStatusText, type Camera, type Device } from "../lib/api";
 import { isAdmin, useAuth } from "../lib/auth";
 
 export function VenueDetailPage({ venueId }: { venueId: number }) {
@@ -207,6 +207,18 @@ function CameraCard({
   const stop = useMutation({ mutationFn: () => api.cameras.stop(camera.id), onSuccess: refresh, onError });
   const remove = useMutation({ mutationFn: () => api.cameras.remove(camera.id), onSuccess: refresh, onError });
   const streaming = camera.status === "streaming";
+  const statusColor =
+    camera.status === "streaming"
+      ? "var(--accent-2)"
+      : camera.status === "offline"
+        ? "var(--danger)"
+        : "var(--warn)";
+  const statusText =
+    camera.status === "streaming"
+      ? "online"
+      : camera.status === "offline"
+        ? `${cameraStatusText(camera)} · reconectando sozinho`
+        : camera.status;
 
   return (
     <div
@@ -225,7 +237,7 @@ function CameraCard({
         <div>
           <div style={{ fontWeight: 700, fontSize: 18 }}>
             <span style={{ color: "var(--accent)" }}>ID {camera.id}</span> · {camera.name}{" "}
-            <span style={{ color: streaming ? "var(--accent-2)" : "var(--warn)" }}>· {camera.status}</span>
+            <span style={{ color: statusColor }}>· {statusText}</span>
           </div>
           <div style={{ color: "var(--muted)", fontSize: 13, wordBreak: "break-all" }}>
             buffer {camera.buffer_seconds}s · {camera.rtsp_url}
@@ -244,7 +256,13 @@ function CameraCard({
               style={{ ...btnGhost, color: "var(--danger)", borderColor: "var(--danger)" }}
               disabled={remove.isPending}
               onClick={() => {
-                if (window.confirm(`Remover a câmera "${camera.name}"?`)) remove.mutate();
+                if (
+                  window.confirm(
+                    `Remover a câmera "${camera.name}"?\nOs lances dela serão apagados e os botões vinculados serão desativados.`,
+                  )
+                ) {
+                  remove.mutate();
+                }
               }}
             >
               Remover
@@ -322,12 +340,34 @@ function DeviceCreateForm({ venueId, cameraId }: { venueId: number; cameraId: nu
 
 export function DeviceList({ devices, compact = false }: { devices: Device[]; compact?: boolean }) {
   const qc = useQueryClient();
+  const [rotatedToken, setRotatedToken] = useState<{ id: number; token: string; label: string } | null>(null);
   const refresh = () => void qc.invalidateQueries({ queryKey: ["devices"] });
   const onError = (e: Error) => window.alert(e.message);
+  const rotate = useMutation({
+    mutationFn: (id: number) => api.devices.rotate(id),
+    onSuccess: (d) => {
+      setRotatedToken({ id: d.id, token: d.token || "", label: d.label });
+      refresh();
+    },
+    onError,
+  });
   const revoke = useMutation({ mutationFn: (id: number) => api.devices.revoke(id), onSuccess: refresh, onError });
   const remove = useMutation({ mutationFn: (id: number) => api.devices.remove(id), onSuccess: refresh, onError });
   return (
     <div style={{ display: "grid", gap: 6 }}>
+      {rotatedToken && (
+        <div style={{ padding: 12, border: "1px solid var(--accent)", background: "rgba(255,107,0,0.1)" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "center" }}>
+            <strong style={{ fontSize: 13 }}>
+              Novo token de “{rotatedToken.label}”. Copie e cole no ESP — o anterior deixa de funcionar:
+            </strong>
+            <button type="button" style={{ ...btnGhost, padding: "4px 8px" }} onClick={() => setRotatedToken(null)}>
+              ✕
+            </button>
+          </div>
+          <pre style={{ margin: "8px 0 0", wordBreak: "break-all", whiteSpace: "pre-wrap" }}>{rotatedToken.token}</pre>
+        </div>
+      )}
       {devices.map((d) => (
         <div
           key={d.id}
@@ -351,7 +391,23 @@ export function DeviceList({ devices, compact = false }: { devices: Device[]; co
               </span>
             </div>
           </div>
-          <div style={{ display: "flex", gap: 6 }}>
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+            <button
+              type="button"
+              style={{ ...btnGhost, padding: "6px 10px", color: "var(--accent)", borderColor: "var(--accent)" }}
+              onClick={() => {
+                if (
+                  window.confirm(
+                    `Gerar novo token para "${d.label}"? O token antigo no ESP para de funcionar.`,
+                  )
+                ) {
+                  rotate.mutate(d.id);
+                }
+              }}
+              disabled={rotate.isPending}
+            >
+              Novo token
+            </button>
             {d.active && (
               <button
                 type="button"

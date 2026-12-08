@@ -53,6 +53,31 @@ def probe_codec(rtsp_url: str) -> Optional[str]:
         return None
 
 
+def probe_rtsp(rtsp_url: str, timeout_sec: int = 8) -> dict:
+    """Light check: open the RTSP session and read the video stream header only."""
+    try:
+        result = subprocess.run(
+            [
+                "ffprobe", "-v", "error", "-rtsp_transport", "tcp",
+                "-timeout", str(timeout_sec * 1_000_000),
+                "-select_streams", "v:0", "-show_entries", "stream=codec_name",
+                "-of", "default=noprint_wrappers=1:nokey=1", rtsp_url,
+            ],
+            capture_output=True,
+            text=True,
+            timeout=timeout_sec + 4,
+        )
+        codec = (result.stdout or "").strip().splitlines()
+        if result.returncode == 0 and codec:
+            return {"ok": True, "codec": codec[0].lower(), "error": None}
+        err = (result.stderr or "").strip().splitlines()
+        return {"ok": False, "codec": None, "error": (err[-1] if err else "sem vídeo")[:200]}
+    except subprocess.TimeoutExpired:
+        return {"ok": False, "codec": None, "error": "timeout"}
+    except Exception as exc:
+        return {"ok": False, "codec": None, "error": str(exc)[:200]}
+
+
 @dataclass
 class StreamWorker:
     camera_id: int
@@ -391,6 +416,8 @@ class StreamWorker:
         duration_sec: int,
         top_image: Optional[str] = None,
         bottom_images: Optional[list[str]] = None,
+        top_images: Optional[list[str]] = None,
+        rotation_seconds: int = 0,
     ) -> dict:
         """Snapshot the buffer now (fast stream copy) and queue the vertical render."""
         ended_at = datetime.now(timezone.utc)
@@ -493,6 +520,8 @@ class StreamWorker:
                 "duration_sec": duration_sec,
                 "top_image": top_image,
                 "bottom_images": bottom_images or [],
+                "top_images": top_images or [],
+                "rotation_seconds": rotation_seconds,
             }
         )
         return {"status": "processing", "file_path": None, "queue": render_queue.pending, **times}
@@ -546,12 +575,20 @@ class StreamManager:
         duration_sec: int,
         top_image: Optional[str] = None,
         bottom_images: Optional[list[str]] = None,
+        top_images: Optional[list[str]] = None,
+        rotation_seconds: int = 0,
     ) -> dict:
         worker = self.get(camera_id)
         if not worker:
             return {"status": "failed", "error": "Camera stream not running", "file_path": None}
         return worker.extract_clip(
-            clip_id, venue_id, duration_sec, top_image=top_image, bottom_images=bottom_images
+            clip_id,
+            venue_id,
+            duration_sec,
+            top_image=top_image,
+            bottom_images=bottom_images,
+            top_images=top_images,
+            rotation_seconds=rotation_seconds,
         )
 
 

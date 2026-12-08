@@ -143,12 +143,36 @@ def get_device_by_token(
     x_device_token: Optional[str] = Header(default=None, alias="X-Device-Token"),
     db: Session = Depends(get_db),
 ) -> Optional[Device]:
-    if not x_device_token:
-        return None
+    """Returns the device when the token matches an active device, else None."""
     import hashlib
 
-    token_hash = hashlib.sha256(x_device_token.encode()).hexdigest()
+    raw = (x_device_token or "").strip()
+    if not raw:
+        return None
+    token_hash = hashlib.sha256(raw.encode()).hexdigest()
+    return db.query(Device).filter(Device.token_hash == token_hash, Device.active.is_(True)).first()
+
+
+def require_device_token(
+    x_device_token: Optional[str] = Header(default=None, alias="X-Device-Token"),
+    db: Session = Depends(get_db),
+) -> Device:
+    """Like get_device_by_token, but raises a clear 401 when missing/invalid."""
+    import hashlib
+
+    raw = (x_device_token or "").strip()
+    if not raw:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="X-Device-Token ausente",
+        )
+    token_hash = hashlib.sha256(raw.encode()).hexdigest()
     device = db.query(Device).filter(Device.token_hash == token_hash, Device.active.is_(True)).first()
+    if not device:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="X-Device-Token inválido ou revogado — gere um novo token em Quadras → câmera → botões",
+        )
     return device
 
 

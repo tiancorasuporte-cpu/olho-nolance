@@ -44,6 +44,8 @@ class MediaClient:
         venue_id: int,
         top_image: Optional[str] = None,
         bottom_images: Optional[list[str]] = None,
+        top_images: Optional[list[str]] = None,
+        rotation_seconds: int = 0,
     ) -> dict[str, Any]:
         payload: dict[str, Any] = {
             "camera_id": camera_id,
@@ -52,12 +54,25 @@ class MediaClient:
             "venue_id": venue_id,
             "top_image": top_image,
             "bottom_images": bottom_images or [],
+            "top_images": top_images or [],
+            "rotation_seconds": rotation_seconds,
         }
         async with httpx.AsyncClient(timeout=60.0) as client:
             r = await client.post(
                 f"{self.settings.media_internal_url}/internal/clip",
                 headers=self._headers(),
                 json=payload,
+            )
+            r.raise_for_status()
+            return r.json()
+
+    async def probe_stream(self, rtsp_url: str) -> dict[str, Any]:
+        """Light RTSP check (no worker started): {"ok": bool, "codec", "error"}."""
+        async with httpx.AsyncClient(timeout=20.0) as client:
+            r = await client.post(
+                f"{self.settings.media_internal_url}/internal/streams/probe",
+                headers=self._headers(),
+                json={"rtsp_url": rtsp_url},
             )
             r.raise_for_status()
             return r.json()

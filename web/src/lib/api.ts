@@ -52,7 +52,12 @@ export type Camera = {
   active: boolean;
   created_at: string;
   live_url: string | null;
+  /** Set while status === "offline" */
+  offline_since?: string | null;
 };
+
+export type AdRotationMode = "replay" | "time";
+export type AdRotation = { mode: AdRotationMode; seconds: number; max_active_ads: number };
 
 export type Clip = {
   id: number;
@@ -89,6 +94,60 @@ export function clipStatusMessage(status: string): string {
   if (status === "ready") return "pronto";
   if (status === "failed") return "falhou";
   return status;
+}
+
+/** Hide raw ffmpeg dumps; keep short operator-friendly text. */
+/** Runtime online = streaming with live path; offline/error blocked for lances. */
+export function cameraIsOnline(camera: Pick<Camera, "status" | "active">): boolean {
+  return camera.active !== false && camera.status === "streaming";
+}
+
+/** "offline desde 14:32" (or "desde 07/12 14:32" when not today). */
+export function cameraOfflineSince(camera: Pick<Camera, "status" | "offline_since">): string | null {
+  if (camera.status !== "offline" || !camera.offline_since) return null;
+  const d = new Date(camera.offline_since);
+  if (Number.isNaN(d.getTime())) return null;
+  const time = d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+  const sameDay = d.toDateString() === new Date().toDateString();
+  return sameDay ? `desde ${time}` : `desde ${d.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" })} ${time}`;
+}
+
+export function cameraStatusText(camera: Pick<Camera, "status" | "offline_since">): string {
+  const since = cameraOfflineSince(camera);
+  return since ? `offline ${since}` : cameraStatusLabel(camera.status);
+}
+
+export function cameraStatusLabel(status: string): string {
+  if (status === "streaming") return "online";
+  if (status === "offline") return "offline";
+  if (status === "error") return "erro";
+  if (status === "idle") return "parada";
+  return status;
+}
+
+export function clipErrorMessage(error: string | null | undefined): string | null {
+  if (!error) return null;
+  const text = error.trim();
+  if (!text) return null;
+  const lower = text.toLowerCase();
+  if (
+    lower.includes("offline") ||
+    lower.includes("not running") ||
+    lower.includes("stream offline") ||
+    lower.includes("buffer parado")
+  ) {
+    return "Câmera offline — inicie o stream em Câmeras.";
+  }
+  if (lower.includes("buffer") || lower.includes("stale") || lower.includes("muito curto")) {
+    return "Buffer da câmera incompleto — aguarde o ao vivo e tente de novo.";
+  }
+  if (lower.includes("concat") || lower.includes("ffmpeg") || lower.includes("invalid data")) {
+    return "Falha ao gerar o lance — reinicie a câmera e tente de novo.";
+  }
+  if (text.length > 160 || text.includes("\n") || text.includes("@ 0x")) {
+    return "Falha ao gerar o lance — reinicie a câmera e tente de novo.";
+  }
+  return text;
 }
 
 export type AppSettings = {
@@ -251,6 +310,7 @@ export const api = {
     list: () => request<Device[]>("/devices"),
     create: (body: { label: string; venue_id?: number; camera_id?: number }) =>
       request<Device>("/devices", { method: "POST", body: JSON.stringify(body) }),
+    rotate: (id: number) => request<Device>(`/devices/${id}/rotate`, { method: "POST" }),
     revoke: (id: number) => request<{ ok: boolean }>(`/devices/${id}/revoke`, { method: "PATCH" }),
     remove: (id: number) => request<{ ok: boolean }>(`/devices/${id}`, { method: "DELETE" }),
   },
@@ -261,6 +321,12 @@ export const api = {
         method: "PUT",
         body: JSON.stringify(body),
       }),
+    getAlerts: () => request<{ emails: string[] }>("/settings/alerts"),
+    updateAlerts: (emails: string[]) =>
+      request<{ emails: string[] }>("/settings/alerts", { method: "PUT", body: JSON.stringify({ emails }) }),
+    getAdRotation: () => request<AdRotation>("/settings/ads"),
+    updateAdRotation: (body: { mode: AdRotationMode; seconds: number }) =>
+      request<AdRotation>("/settings/ads", { method: "PUT", body: JSON.stringify(body) }),
     getEmail: () => request<EmailSettings>("/settings/email"),
     updateEmail: (body: {
       host: string;
@@ -337,12 +403,12 @@ export const api = {
 };
 
 export function liveUrl(camera: Camera): string | null {
-  if (!camera.live_url && camera.status !== "streaming") return null;
+  if (!cameraIsOnline(camera)) return null;
   const path = camera.live_url || `/live/${camera.id}/stream.ts`;
   return `${MEDIA_URL}${path}`;
 }
 
 export function snapshotUrl(camera: Camera): string | null {
-  if (!camera.live_url && camera.status !== "streaming") return null;
+  if (!cameraIsOnline(camera)) return null;
   return `${MEDIA_URL}/live/${camera.id}/snapshot.jpg`;
 }

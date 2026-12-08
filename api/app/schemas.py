@@ -136,11 +136,18 @@ class CameraOut(BaseModel):
     active: bool
     created_at: datetime
     live_url: Optional[str] = None
+    offline_since: Optional[datetime] = None
 
 
 class ClipCreate(BaseModel):
     camera_id: int
     source: ClipSource = "web"
+
+
+class ButtonClipCreate(BaseModel):
+    """Body for physical buttons; camera_id optional when the device is bound to a camera."""
+    camera_id: Optional[int] = None
+    source: ClipSource = "button"
 
 
 class ClipOut(BaseModel):

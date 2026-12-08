@@ -2,7 +2,11 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
+from typing import Literal
+
+from app.ad_settings import MAX_ACTIVE_ADS, MAX_SECONDS, MIN_SECONDS, get_ad_rotation, set_ad_rotation
 from app.auth import get_current_user, require_global_admin
+from app.camera_alerts import get_alert_emails, set_alert_emails
 from app.db import get_db
 from app.email_settings import EmailConfig, email_config_public, get_email_config, save_email_config
 from app.mailer import test_imap, test_smtp
@@ -46,6 +50,54 @@ class EmailSettingsUpdate(BaseModel):
     from_email: str = ""
     from_name: str = "ONL Sports"
     use_ssl: bool = False
+
+
+class AdRotationOut(BaseModel):
+    mode: Literal["replay", "time"]
+    seconds: int
+    max_active_ads: int = MAX_ACTIVE_ADS
+
+
+class AdRotationUpdate(BaseModel):
+    mode: Literal["replay", "time"]
+    seconds: int = Field(default=5, ge=MIN_SECONDS, le=MAX_SECONDS)
+
+
+class AlertSettings(BaseModel):
+    emails: list[str] = []
+
+
+@router.get("/alerts", response_model=AlertSettings)
+def read_alert_settings(db: Session = Depends(get_db), _: User = Depends(require_global_admin)):
+    return AlertSettings(emails=get_alert_emails(db))
+
+
+@router.put("/alerts", response_model=AlertSettings)
+def update_alert_settings(
+    body: AlertSettings,
+    db: Session = Depends(get_db),
+    _: User = Depends(require_global_admin),
+):
+    bad = [e for e in body.emails if e.strip() and "@" not in e]
+    if bad:
+        raise HTTPException(status_code=400, detail=f"E-mail inválido: {bad[0]}")
+    return AlertSettings(emails=set_alert_emails(db, body.emails))
+
+
+@router.get("/ads", response_model=AdRotationOut)
+def read_ad_rotation(db: Session = Depends(get_db), _: User = Depends(get_current_user)):
+    r = get_ad_rotation(db)
+    return AdRotationOut(mode=r.mode, seconds=r.seconds)
+
+
+@router.put("/ads", response_model=AdRotationOut)
+def update_ad_rotation(
+    body: AdRotationUpdate,
+    db: Session = Depends(get_db),
+    _: User = Depends(require_global_admin),
+):
+    r = set_ad_rotation(db, body.mode, body.seconds)
+    return AdRotationOut(mode=r.mode, seconds=r.seconds)
 
 
 @router.get("", response_model=SettingsOut)

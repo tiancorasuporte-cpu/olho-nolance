@@ -9,12 +9,23 @@ import {
   loadCameraHotkeys,
   type CameraHotkeys,
 } from "../lib/cameraHotkeys";
-import { api, clipStatusMessage, type Camera, type Venue } from "../lib/api";
+import {
+  api,
+  cameraIsOnline,
+  cameraStatusText,
+  clipStatusMessage,
+  type Camera,
+  type Venue,
+} from "../lib/api";
 
 export function LivePage() {
   const qc = useQueryClient();
   const venues = useQuery({ queryKey: ["venues"], queryFn: api.venues.list });
-  const cameras = useQuery({ queryKey: ["cameras"], queryFn: () => api.cameras.list() });
+  const cameras = useQuery({
+    queryKey: ["cameras"],
+    queryFn: () => api.cameras.list(),
+    refetchInterval: 15_000,
+  });
   const todayClips = useQuery({
     queryKey: ["clips", "today"],
     queryFn: () => {
@@ -90,6 +101,11 @@ export function LivePage() {
 
   function fire(cameraId: number) {
     if (pendingRef.current.has(cameraId)) return;
+    const cam = (cameras.data || []).find((c) => c.id === cameraId);
+    if (cam && !cameraIsOnline(cam)) {
+      setMessage(`${cam.name} está offline — reconexão automática em andamento`);
+      return;
+    }
     setFocusId(cameraId);
     trigger.mutate(cameraId);
   }
@@ -101,8 +117,8 @@ export function LivePage() {
 
       const mapped = cameraIdForHotkey(hotkeysRef.current, e);
       if (mapped == null) return;
-      const exists = (cameras.data || []).some((c) => c.id === mapped);
-      if (!exists) return;
+      const cam = (cameras.data || []).find((c) => c.id === mapped);
+      if (!cam) return;
       e.preventDefault();
       fire(mapped);
     }
@@ -147,7 +163,7 @@ export function LivePage() {
         <StatCard
           icon="online"
           label="Câmeras online"
-          value={cameras.data ? cameras.data.filter((c) => c.status === "streaming").length : "—"}
+          value={cameras.data ? cameras.data.filter((c) => cameraIsOnline(c)).length : "—"}
         />
         <StatCard icon="play" label="Lances hoje" value={todayClips.data?.length ?? "—"} accent />
       </div>
@@ -195,6 +211,7 @@ export function LivePage() {
         <div style={{ display: "grid", gridTemplateColumns: cols, gap: 16 }}>
           {filtered.map((cam) => {
             const busy = pendingIds.has(cam.id);
+            const online = cameraIsOnline(cam);
             const isFocus = focused?.id === cam.id;
             const key = hotkeys[String(cam.id)];
             return (
@@ -206,14 +223,18 @@ export function LivePage() {
                   background: "var(--card)",
                   borderRadius: "var(--radius)",
                   overflow: "hidden",
-                  opacity: busy ? 0.85 : 1,
+                  opacity: busy ? 0.85 : online ? 1 : 0.72,
                   animation: busy ? "pulse-glow 1.2s ease infinite" : undefined,
                 }}
               >
                 <CameraPreview
                   camera={cam}
-                  live={liveId === cam.id}
+                  live={liveId === cam.id && online}
                   onToggleLive={() => {
+                    if (!online) {
+                      setMessage(`${cam.name} está offline`);
+                      return;
+                    }
                     setFocusId(cam.id);
                     setLiveId((cur) => (cur === cam.id ? null : cam.id));
                   }}
@@ -230,7 +251,7 @@ export function LivePage() {
                     }
                   }}
                   style={{
-                    cursor: busy ? "wait" : "pointer",
+                    cursor: busy ? "wait" : online ? "pointer" : "not-allowed",
                     outline: "none",
                     display: "flex",
                     justifyContent: "space-between",
@@ -246,18 +267,25 @@ export function LivePage() {
                       className="brand"
                       style={{ fontSize: 26, letterSpacing: "0.04em", lineHeight: 1 }}
                     >
-                      {busy ? "SALVANDO…" : "OLHO NO LANCE"}
+                      {busy ? "SALVANDO…" : online ? "OLHO NO LANCE" : "OFFLINE"}
                     </div>
                     <div style={{ fontSize: 13, opacity: 0.85, marginTop: 4 }}>
                       {venueName(cam.venue_id)} · {cam.name}
-                      {key ? ` · USB ${key}` : ""} · {cam.buffer_seconds}s
+                      {key ? ` · USB ${key}` : ""} · {cam.buffer_seconds}s ·{" "}
+                      <span style={{ color: online ? "var(--accent-2)" : "var(--warn)" }}>
+                        {cameraStatusText(cam)}
+                      </span>
                     </div>
                   </div>
                   <div
                     className="brand"
-                    style={{ fontSize: 22, color: busy ? "var(--bg)" : "var(--accent)", flexShrink: 0 }}
+                    style={{
+                      fontSize: 22,
+                      color: busy ? "var(--bg)" : online ? "var(--accent)" : "var(--muted)",
+                      flexShrink: 0,
+                    }}
                   >
-                    ▶
+                    {online ? "▶" : "✕"}
                   </div>
                 </div>
               </div>

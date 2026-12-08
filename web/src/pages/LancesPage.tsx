@@ -2,7 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { SearchInput, matchesSearch } from "../components/SearchInput";
-import { api, type Clip } from "../lib/api";
+import { api, clipErrorMessage, type Clip } from "../lib/api";
 import { isPlayer, useAuth } from "../lib/auth";
 
 function RetentionNotice() {
@@ -252,8 +252,10 @@ export function LancesVenuePage({ venueId }: { venueId: number | null }) {
                     </div>
                     {!player && <StatusBadge status={c.status} />}
                   </div>
-                  {!player && c.error_message && (
-                    <div style={{ color: "var(--danger)", fontSize: 12 }}>{c.error_message}</div>
+                  {!player && clipErrorMessage(c.error_message) && (
+                    <div style={{ color: "var(--danger)", fontSize: 12 }}>
+                      {clipErrorMessage(c.error_message)}
+                    </div>
                   )}
                   {c.status === "ready" ? (
                     <ClipActions clip={c} onPreview={() => setPreview(c)} />
@@ -306,9 +308,9 @@ export function LancesVenuePage({ venueId }: { venueId: number | null }) {
                         <td style={cell}>{c.source}</td>
                         <td style={cell}>
                           <StatusBadge status={c.status} />
-                          {c.error_message && (
+                          {clipErrorMessage(c.error_message) && (
                             <div style={{ color: "var(--danger)", fontSize: 12, marginTop: 4 }}>
-                              {c.error_message}
+                              {clipErrorMessage(c.error_message)}
                             </div>
                           )}
                         </td>
