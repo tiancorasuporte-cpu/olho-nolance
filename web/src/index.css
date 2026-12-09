@@ -383,8 +383,19 @@ select option {
   border: 1px solid var(--line);
 }
 
+.install-prompt-share {
+  display: inline-block;
+  vertical-align: -2px;
+  color: var(--accent);
+}
+
+.install-prompt {
+  bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+}
+
+/* Logged-in pages have the bottom tab bar on phones: float above it */
 @media (max-width: 720px) {
-  .install-prompt {
+  body:has(.mobile-tabbar) .install-prompt {
     bottom: calc(78px + env(safe-area-inset-bottom, 0px));
   }
 }

@@ -8,6 +8,7 @@ import {
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { AuthProvider, useAuth } from "./lib/auth";
 import { Shell } from "./components/Shell";
+import { InstallPrompt } from "./components/InstallPrompt";
 import { LoginPage } from "./pages/LoginPage";
 import { LivePage } from "./pages/LivePage";
 import { LancesPage, LancesVenuePage } from "./pages/LancesPage";
@@ -23,6 +24,7 @@ function RootComponent() {
   return (
     <AuthProvider>
       <Outlet />
+      <InstallPrompt />
     </AuthProvider>
   );
 }

@@ -2,7 +2,6 @@ import { Link, useRouterState } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { ROLE_LABELS } from "../lib/api";
 import { isAdmin, isGlobalAdmin, isPlayer, useAuth } from "../lib/auth";
-import { InstallPrompt } from "./InstallPrompt";
 
 type NavItem = {
   to: string;
@@ -221,8 +220,6 @@ export function Shell({ children }: { children: React.ReactNode }) {
         )}
         {children}
       </main>
-
-      <InstallPrompt />
 
       <nav className="mobile-tabbar" aria-label="Menu principal">
         <div className="mobile-tabbar-inner">
